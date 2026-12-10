@@ -11,15 +11,15 @@ from knowledge_assistant.retrieval.query_transform import (
     passthrough_query,
 )
 from knowledge_assistant.retrieval.reranker import (
-    CrossEncoderReranker,
     IdentityReranker,
+    OpenRouterReranker,
 )
 
 __all__ = [
     "BM25Retriever",
-    "CrossEncoderReranker",
     "DenseRetriever",
     "IdentityReranker",
+    "OpenRouterReranker",
     "QueryTransformer",
     "RetrievalResult",
     "TransformedQuery",

@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
@@ -37,11 +37,13 @@ class EmbeddingProvider(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class EmbeddingConfig:
-    provider: str = "sentence-transformer"
-    model_name: str = "all-MiniLM-L6-v2"
+    provider: str = "openrouter"
+    model_name: str = field(
+        default_factory=lambda: os.getenv("EMBEDDING_MODEL", "openai/text-embedding-3-small")
+    )
     batch_size: int = 32
-    api_key: str | None = None
-    api_base: str | None = None
+    api_key: str | None = field(default_factory=lambda: os.getenv("OPENROUTER_API_KEY"))
+    base_url: str | None = field(default_factory=lambda: os.getenv("OPENROUTER_BASE_URL"))
 
     def __post_init__(self) -> None:
         if self.batch_size <= 0:
@@ -53,17 +55,12 @@ def create_embedding_provider(config: EmbeddingConfig | None = None) -> Embeddin
     options = config or EmbeddingConfig()
     provider_name = options.provider.lower().strip().replace("_", "-")
 
-    if provider_name in {"sentence-transformer", "sentence-transformers", "local"}:
-        return SentenceTransformerEmbeddingProvider(
-            model_name=options.model_name,
-            batch_size=options.batch_size,
-        )
-    if provider_name in {"openai", "hosted"}:
-        return OpenAIEmbeddingProvider(
+    if provider_name == "openrouter":
+        return OpenRouterEmbeddingProvider(
             model_name=options.model_name,
             batch_size=options.batch_size,
             api_key=options.api_key,
-            api_base=options.api_base,
+            base_url=options.base_url,
         )
     if provider_name in {"hash", "deterministic"}:
         return DeterministicEmbeddingProvider(
@@ -72,87 +69,38 @@ def create_embedding_provider(config: EmbeddingConfig | None = None) -> Embeddin
         )
 
     raise EmbeddingProviderUnavailableError(
-        f"Unknown embedding provider '{options.provider}'. "
-        "Supported providers: sentence-transformer, openai, hash."
+        f"Unknown embedding provider '{options.provider}'. Supported providers: openrouter, hash."
     )
 
 
-class SentenceTransformerEmbeddingProvider:
-    """Local embedding provider backed by sentence-transformers."""
-
-    def __init__(
-        self,
-        model_name: str = "all-MiniLM-L6-v2",
-        batch_size: int = 32,
-    ) -> None:
-        try:
-            from sentence_transformers import SentenceTransformer
-        except ImportError as exc:
-            raise EmbeddingProviderUnavailableError(
-                "sentence-transformers is required for local embeddings. "
-                "Install the 'sentence-transformers' package."
-            ) from exc
-
-        try:
-            self._model = SentenceTransformer(model_name)
-        except Exception as exc:
-            raise EmbeddingProviderUnavailableError(
-                f"Could not load sentence-transformer model '{model_name}': {exc}"
-            ) from exc
-
-        self._model_name = model_name
-        self._batch_size = batch_size
-
-    @property
-    def dimension(self) -> int:
-        return int(self._model.get_sentence_embedding_dimension())
-
-    @property
-    def model_name(self) -> str:
-        return self._model_name
-
-    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
-        if not texts:
-            return []
-        vectors = self._model.encode(
-            list(texts),
-            batch_size=self._batch_size,
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )
-        return _validate_vectors(vectors.tolist(), self.dimension)
-
-    def embed_query(self, text: str) -> list[float]:
-        vector = self.embed_documents([text])[0] if text else []
-        return vector
-
-
-class OpenAIEmbeddingProvider:
-    """Hosted embedding provider backed by an OpenAI-compatible API."""
+class OpenRouterEmbeddingProvider:
+    """Remote embeddings through OpenRouter's embeddings endpoint."""
 
     def __init__(
         self,
         model_name: str,
         batch_size: int = 32,
         api_key: str | None = None,
-        api_base: str | None = None,
+        base_url: str | None = None,
     ) -> None:
         try:
             from openai import OpenAI
         except ImportError as exc:
             raise EmbeddingProviderUnavailableError(
-                "OpenAI-compatible embeddings require the 'openai' package."
+                "OpenRouter embeddings require the 'openai' package. "
+                "Install the project's 'openrouter' extra."
             ) from exc
 
-        key = api_key or os.getenv("OPENAI_API_KEY")
+        key = api_key or os.getenv("OPENROUTER_API_KEY")
         if not key:
             raise EmbeddingProviderUnavailableError(
-                "OPENAI_API_KEY or EmbeddingConfig.api_key is required for OpenAI embeddings."
+                "OPENROUTER_API_KEY or EmbeddingConfig.api_key is required."
             )
 
-        base_url = api_base or os.getenv("OPENAI_API_BASE") or os.getenv("OPENAI_BASE_URL")
-        self._client = OpenAI(api_key=key, base_url=base_url)
+        self._client = OpenAI(
+            api_key=key,
+            base_url=base_url or os.getenv("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1",
+        )
         self._model_name = model_name
         self._batch_size = batch_size
         self._dimension: int | None = None
@@ -186,6 +134,10 @@ class OpenAIEmbeddingProvider:
         except Exception as exc:
             raise EmbeddingError(f"Embedding provider request failed: {exc}") from exc
 
+        if len(result) != len(texts):
+            raise EmbeddingError(
+                f"Embedding provider returned {len(result)} vectors for {len(texts)} inputs."
+            )
         if not result:
             return []
         width = len(result[0])

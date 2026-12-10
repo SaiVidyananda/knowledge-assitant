@@ -6,8 +6,7 @@ from knowledge_assistant.embeddings.provider import (
     EmbeddingError,
     EmbeddingProvider,
     EmbeddingProviderUnavailableError,
-    OpenAIEmbeddingProvider,
-    SentenceTransformerEmbeddingProvider,
+    OpenRouterEmbeddingProvider,
     create_embedding_provider,
 )
 
@@ -19,7 +18,6 @@ __all__ = [
     "EmbeddingError",
     "EmbeddingProvider",
     "EmbeddingProviderUnavailableError",
-    "OpenAIEmbeddingProvider",
-    "SentenceTransformerEmbeddingProvider",
+    "OpenRouterEmbeddingProvider",
     "create_embedding_provider",
 ]

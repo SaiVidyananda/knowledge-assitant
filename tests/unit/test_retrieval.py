@@ -1,4 +1,9 @@
+import json
+import os
+import sys
+import types
 import unittest
+from unittest.mock import patch
 
 from knowledge_assistant.embeddings import EmbeddingConfig, create_embedding_provider
 from knowledge_assistant.ingestion.models import DocumentChunk, DocumentMetadata
@@ -6,7 +11,9 @@ from knowledge_assistant.retrieval import (
     BM25Retriever,
     DenseRetriever,
     IdentityReranker,
+    OpenRouterReranker,
     QueryTransformer,
+    RetrievalResult,
     filter_retrieval_results,
     reciprocal_rank_fusion,
 )
@@ -96,6 +103,63 @@ class RetrievalTests(unittest.TestCase):
 
         self.assertEqual(len(reranked), 2)
         self.assertEqual(reranked[0].rank, 1)
+
+    def test_openrouter_reranker_orders_candidates_from_model_scores(self) -> None:
+        completion = types.SimpleNamespace(
+            choices=[
+                types.SimpleNamespace(
+                    message=types.SimpleNamespace(
+                        content=json.dumps(
+                            {
+                                "scores": [
+                                    {"index": 0, "score": 0.1},
+                                    {"index": 1, "score": 0.9},
+                                ]
+                            }
+                        )
+                    )
+                )
+            ]
+        )
+
+        class FakeCompletions:
+            def create(self, **kwargs: object) -> types.SimpleNamespace:
+                self.request = kwargs
+                return completion
+
+        fake_completions = FakeCompletions()
+        fake_openai = types.ModuleType("openai")
+
+        class FakeClient:
+            def __init__(self, **kwargs: str) -> None:
+                self.options = kwargs
+                self.chat = types.SimpleNamespace(
+                    completions=fake_completions,
+                )
+
+        fake_openai.OpenAI = FakeClient
+        with (
+            patch.dict(sys.modules, {"openai": fake_openai}),
+            patch.dict(
+                os.environ,
+                {
+                    "OPENROUTER_API_KEY": "test-key",
+                    "RERANKER_MODEL": "openai/test-reranker",
+                },
+            ),
+        ):
+            reranker = OpenRouterReranker()
+            reranked = reranker.rerank(
+                "architecture",
+                [
+                    RetrievalResult(chunk=self.chunks[0], score=0.4, rank=1),
+                    RetrievalResult(chunk=self.chunks[1], score=0.3, rank=2),
+                ],
+            )
+
+        self.assertEqual(reranked[0].chunk.chunk_id, "two")
+        self.assertEqual(reranked[0].score, 0.9)
+        self.assertEqual(fake_completions.request["model"], "openai/test-reranker")
 
 
 if __name__ == "__main__":

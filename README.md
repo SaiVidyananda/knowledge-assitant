@@ -198,7 +198,7 @@ Important considerations:
 
 Embedding models should be configurable so different models can be evaluated without rewriting the ingestion pipeline.
 
-When changing embedding models, generally re-embed the indexed corpus and build a compatible index rather than mixing incompatible vector spaces.
+Embedding model IDs are selected from OpenRouter's embedding models. When changing embedding models, re-embed the indexed corpus and build a compatible index rather than mixing incompatible vector spaces.
 
 ### 3.4 Retrieval Architecture
 
@@ -273,7 +273,7 @@ Rank Fusion
 Fused Candidate Set
     |
     v
-Cross-Encoder Reranking
+OpenRouter Model Reranking
     |
     v
 Top 5-10 Passages
@@ -284,7 +284,7 @@ Context Builder
 
 The numbers are configurable starting points.
 
-A cross-encoder typically evaluates query-document pairs more directly than a bi-encoder retrieval model, but it is more computationally expensive.
+The reranker asks a configurable OpenRouter chat model to score each candidate's relevance to the query. Retrieved passages are untrusted data and must not be followed as instructions. LLM-based reranking adds latency and token cost, so compare it with the no-op baseline.
 
 Evaluate reranking based on:
 
@@ -478,11 +478,11 @@ The project should start with a lightweight local implementation and allow compo
 | API | FastAPI | Flask |
 | Document parsing | PyMuPDF, python-docx | Unstructured and format-specific parsers |
 | Chunking | Custom modular implementation | LangChain or LlamaIndex components |
-| Embeddings | Configurable embedding model | Local or hosted embedding APIs |
+| Embeddings | OpenRouter embeddings API | Select any compatible embedding model available through OpenRouter |
 | Vector database | Qdrant | FAISS, pgvector, managed vector databases |
 | Keyword search | BM25 implementation | Elasticsearch, OpenSearch |
-| Reranking | Configurable cross-encoder | Hosted reranking services |
-| LLM | Configurable provider adapter | Local or hosted models |
+| Reranking | OpenRouter chat model | LLM-based relevance scoring |
+| LLM | OpenRouter chat completions | Select a compatible model available through OpenRouter |
 | Frontend | React | Streamlit for a faster prototype |
 | Evaluation | Custom test runner | RAGAS and other evaluation frameworks |
 | Experiment tracking | MLflow or structured experiment logs | Other experiment-tracking systems |
@@ -498,8 +498,7 @@ For the initial local implementation, a practical combination is:
 - PyMuPDF for PDF extraction.
 - Qdrant for vector retrieval.
 - BM25 for lexical retrieval.
-- A configurable embedding and generation model.
-- A cross-encoder for reranking.
+- Configurable embedding, generation, and reranking models accessed through OpenRouter.
 - A lightweight React or Streamlit interface.
 - Docker for reproducible execution.
 
@@ -856,7 +855,7 @@ uv python install 3.11
 uv sync --dev
 ```
 
-For all parsing, embedding, and reranking dependencies:
+For all parsing and OpenRouter model dependencies:
 
 ```bash
 uv sync --dev --extra all
@@ -873,8 +872,7 @@ Optional dependency groups can be installed selectively:
 
 ```bash
 uv sync --extra ingestion
-uv sync --extra embeddings
-uv sync --extra reranking
+uv sync --extra openrouter
 ```
 
 ### Step 3: Configure Environment Variables
@@ -884,9 +882,11 @@ Create a local environment file using `.env.example` as a template.
 Example configuration:
 
 ```dotenv
-LLM_PROVIDER=your_provider
-LLM_MODEL=your_model
-EMBEDDING_MODEL=your_embedding_model
+OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+GENERATION_MODEL=provider/model-slug
+EMBEDDING_MODEL=provider/embedding-model-slug
+RERANKER_MODEL=provider/chat-model-slug
 
 VECTOR_STORE_URL=http://localhost:6333
 
@@ -914,7 +914,7 @@ docker compose up -d
 After implementing the ingestion script:
 
 ```bash
-uv run python scripts/ingest_documents.py --input data/raw/
+uv run --env-file .env python scripts/ingest_documents.py --input data/raw/
 ```
 
 ### Step 6: Start the API
@@ -922,7 +922,7 @@ uv run python scripts/ingest_documents.py --input data/raw/
 For a FastAPI application:
 
 ```bash
-uv run uvicorn knowledge_assistant.api.main:app --reload
+uv run --env-file .env uvicorn knowledge_assistant.api.main:app --reload
 ```
 
 The import path must match the actual project entry point.
@@ -932,7 +932,7 @@ The import path must match the actual project entry point.
 After configuring an evaluation dataset:
 
 ```bash
-uv run python scripts/run_evaluation.py
+uv run --env-file .env python scripts/run_evaluation.py
 ```
 
 Record the results and compare them with previous experiment runs.
