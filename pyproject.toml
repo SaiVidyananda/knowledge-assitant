@@ -24,12 +24,18 @@ generation = [
   "langchain>=1.0",
   "langchain-openai>=1.0",
 ]
+storage = [
+  "faiss-cpu>=1.10",
+  "numpy>=2.0",
+]
 all = [
   "pymupdf>=1.26",
   "python-docx>=1.2",
   "openai>=1.0",
   "langchain>=1.0",
   "langchain-openai>=1.0",
+  "faiss-cpu>=1.10",
+  "numpy>=2.0",
 ]
 
 [dependency-groups]

@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local document and retrieval data should not be pushed to GitHub.
+/data/raw/
+/data/processed/
+/data/local/

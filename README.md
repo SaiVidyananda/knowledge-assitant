@@ -479,8 +479,8 @@ The project should start with a lightweight local implementation and allow compo
 | Document parsing | PyMuPDF, python-docx | Unstructured and format-specific parsers |
 | Chunking | Custom modular implementation | LangChain or LlamaIndex components |
 | Embeddings | OpenRouter embeddings API | Select any compatible embedding model available through OpenRouter |
-| Vector database | Qdrant | FAISS, pgvector, managed vector databases |
-| Keyword search | BM25 implementation | Elasticsearch, OpenSearch |
+| Vector and local metadata storage | FAISS + SQLite | Qdrant, pgvector, managed vector databases |
+| Keyword search | SQLite FTS5 | Elasticsearch, OpenSearch |
 | Reranking | OpenRouter chat model | LLM-based relevance scoring |
 | LLM | OpenRouter chat completions | Select a compatible model available through OpenRouter |
 | Frontend | React | Streamlit for a faster prototype |
@@ -496,8 +496,7 @@ For the initial local implementation, a practical combination is:
 
 - Python and FastAPI.
 - PyMuPDF for PDF extraction.
-- Qdrant for vector retrieval.
-- BM25 for lexical retrieval.
+- FAISS for local dense search, SQLite for document/chunk metadata and FTS5 lexical search.
 - Configurable embedding, generation, and reranking models accessed through OpenRouter.
 - A lightweight React or Streamlit interface.
 - Docker for reproducible execution.
@@ -610,6 +609,9 @@ knowledge-assistant/
 │       │   ├── prompts.py
 │       │   ├── llm_provider.py
 │       │   └── citations.py
+│       │
+│       ├── storage/
+│       │   └── local_store.py
 │       │
 │       ├── evaluation/
 │       │   ├── datasets.py
@@ -874,6 +876,7 @@ Optional dependency groups can be installed selectively:
 uv sync --extra ingestion
 uv sync --extra openrouter
 uv sync --extra generation
+uv sync --extra storage
 ```
 
 ### Step 3: Configure Environment Variables
@@ -888,6 +891,7 @@ OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 GENERATION_MODEL=provider/model-slug
 EMBEDDING_MODEL=provider/embedding-model-slug
 RERANKER_MODEL=provider/chat-model-slug
+LOCAL_STORE_DIR=data/local
 
 VECTOR_STORE_URL=http://localhost:6333
 
@@ -901,6 +905,29 @@ RERANKER_ENABLED=true
 The values are examples and must match the actual application configuration.
 
 Do not commit real API keys, passwords, or other secrets.
+
+The local FAISS index and SQLite database are created under `LOCAL_STORE_DIR`.
+The default `data/local/` directory is ignored by Git. Local source documents
+in `data/raw/` and generated files in `data/processed/` are also ignored.
+
+The storage layer exposes dense, SQLite FTS5 keyword, and reciprocal-rank hybrid
+search. After ingestion, persist chunks and query them locally:
+
+```python
+from knowledge_assistant.embeddings import EmbeddingConfig, create_embedding_provider
+from knowledge_assistant.storage import PersistentFaissSqliteStore
+
+provider = create_embedding_provider(EmbeddingConfig())
+with PersistentFaissSqliteStore(embedding_provider=provider) as store:
+    store.upsert_chunks(ingestion_result.chunks)
+    results = store.search_hybrid("How does the system work?", top_k=10)
+```
+
+The store uses `LOCAL_STORE_DIR` when set, or defaults to `data/local/`.
+
+SQLite is the source of truth for chunk text, metadata, and vector bytes; FAISS
+is a rebuildable index. Changing the embedding model requires a separate empty
+store and re-embedding the corpus.
 
 ### Step 4: Start the Vector Store
 
