@@ -939,6 +939,10 @@ store and re-embedding the corpus.
 Create a version-controlled JSONL benchmark under `tests/evaluation/` (do not
 include confidential source text). Each line is a separate example:
 
+For a start-to-finish walkthrough of building the index, creating a benchmark,
+comparing configurations, and interpreting metrics, see the
+[RAG Tuning Guide](./RAG_TUNING_GUIDE.md).
+
 ```json
 {"question_id":"Q-001","question":"How is access controlled?","expected_answer":"Access is restricted by role.","relevant_chunk_ids":["DOC-001-CHUNK-015"],"relevant_document_ids":["DOC-001"],"answerable":true,"difficulty":"medium","question_type":"factual"}
 {"question_id":"Q-002","question":"What is the unsupported feature?","relevant_chunk_ids":[],"relevant_document_ids":[],"answerable":false}
