@@ -1,7 +1,6 @@
 import re
 import unicodedata
 
-
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _MULTIPLE_SPACES = re.compile(r"[ \t]+")
 _EXCESSIVE_NEWLINES = re.compile(r"\n{3,}")

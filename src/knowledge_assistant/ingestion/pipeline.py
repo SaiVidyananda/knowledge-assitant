@@ -1,6 +1,6 @@
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import hashlib
 from pathlib import Path
 
 from knowledge_assistant.ingestion.chunkers import ChunkingConfig, chunk_document

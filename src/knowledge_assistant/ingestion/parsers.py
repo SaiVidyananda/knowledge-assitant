@@ -1,6 +1,6 @@
+import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
-import zipfile
 
 from knowledge_assistant.ingestion.errors import (
     DocumentParseError,
@@ -10,9 +10,7 @@ from knowledge_assistant.ingestion.models import ParsedPage
 
 
 class _HTMLTextParser(HTMLParser):
-    _BLOCK_TAGS = frozenset(
-        {"address", "article", "br", "div", "li", "main", "p", "section", "tr"}
-    )
+    _BLOCK_TAGS = frozenset({"address", "article", "br", "div", "li", "main", "p", "section", "tr"})
     _IGNORED_TAGS = frozenset({"script", "style", "noscript"})
 
     def __init__(self) -> None:

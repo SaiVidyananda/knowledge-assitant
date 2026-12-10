@@ -1,5 +1,5 @@
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 
 from knowledge_assistant.ingestion.cleaners import clean_text
 from knowledge_assistant.ingestion.models import DocumentChunk, DocumentMetadata, ParsedPage
@@ -42,7 +42,10 @@ def chunk_document(
 
             chunks.append(
                 DocumentChunk(
-                    chunk_id=f"{metadata.document_id}-{metadata.document_version[:12]}-{len(chunks) + 1:06d}",
+                    chunk_id=(
+                        f"{metadata.document_id}-{metadata.document_version[:12]}-"
+                        f"{len(chunks) + 1:06d}"
+                    ),
                     text=text[tokens[start].start() : tokens[end - 1].end()],
                     metadata=metadata,
                     page_number=page.page_number,
@@ -56,9 +59,7 @@ def chunk_document(
     return chunks
 
 
-def _preferred_boundary(
-    text: str, tokens: list[re.Match[str]], start: int, limit: int
-) -> int:
+def _preferred_boundary(text: str, tokens: list[re.Match[str]], start: int, limit: int) -> int:
     candidates: dict[str, list[int]] = {"paragraph": [], "line": [], "sentence": []}
     for end in range(start + 1, limit):
         separator = text[tokens[end - 1].end() : tokens[end].start()]
