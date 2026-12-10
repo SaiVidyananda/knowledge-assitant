@@ -847,35 +847,37 @@ cd knowledge-assistant
 
 Replace `<repository-url>` with the actual repository address.
 
-### Step 2: Create a Virtual Environment
+### Step 2: Set Up Python with uv
+
+Install `uv`, then create and sync the project environment:
 
 ```bash
-python -m venv .venv
+uv python install 3.11
+uv sync --dev
 ```
 
-Activate the environment.
-
-macOS/Linux:
+For all parsing, embedding, and reranking dependencies:
 
 ```bash
-source .venv/bin/activate
+uv sync --dev --extra all
 ```
 
-Windows PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-### Step 3: Install Dependencies
-
-Once the dependency manifest has been created:
+Run commands inside the managed environment with `uv run`, for example:
 
 ```bash
-pip install -e .
+uv run python --version
+uv run python -m unittest discover -s tests/unit -p 'test_*.py'
 ```
 
-### Step 4: Configure Environment Variables
+Optional dependency groups can be installed selectively:
+
+```bash
+uv sync --extra ingestion
+uv sync --extra embeddings
+uv sync --extra reranking
+```
+
+### Step 3: Configure Environment Variables
 
 Create a local environment file using `.env.example` as a template.
 
@@ -899,7 +901,7 @@ The values are examples and must match the actual application configuration.
 
 Do not commit real API keys, passwords, or other secrets.
 
-### Step 5: Start the Vector Store
+### Step 4: Start the Vector Store
 
 If Docker Compose has been configured for Qdrant:
 
@@ -907,30 +909,30 @@ If Docker Compose has been configured for Qdrant:
 docker compose up -d
 ```
 
-### Step 6: Ingest Documents
+### Step 5: Ingest Documents
 
 After implementing the ingestion script:
 
 ```bash
-python scripts/ingest_documents.py --input data/raw/
+uv run python scripts/ingest_documents.py --input data/raw/
 ```
 
-### Step 7: Start the API
+### Step 6: Start the API
 
 For a FastAPI application:
 
 ```bash
-uvicorn knowledge_assistant.api.main:app --reload
+uv run uvicorn knowledge_assistant.api.main:app --reload
 ```
 
 The import path must match the actual project entry point.
 
-### Step 8: Run Evaluation
+### Step 7: Run Evaluation
 
 After configuring an evaluation dataset:
 
 ```bash
-python scripts/run_evaluation.py
+uv run python scripts/run_evaluation.py
 ```
 
 Record the results and compare them with previous experiment runs.
