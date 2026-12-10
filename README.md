@@ -919,11 +919,12 @@ search. After ingestion, persist chunks and query them locally:
 
 ```python
 from knowledge_assistant.embeddings import EmbeddingConfig, create_embedding_provider
+from knowledge_assistant.ingestion.indexing import ingest_and_index
 from knowledge_assistant.storage import PersistentFaissSqliteStore
 
 provider = create_embedding_provider(EmbeddingConfig())
 with PersistentFaissSqliteStore(embedding_provider=provider) as store:
-    store.upsert_chunks(ingestion_result.chunks)
+    ingest_and_index("data/raw/", store)
     results = store.search_hybrid("How does the system work?", top_k=10)
 ```
 
@@ -1007,11 +1008,38 @@ first opened.
 
 ### Step 5: Ingest Documents
 
-After implementing the ingestion script:
+Ingest and index a file or directory. The script uses OpenRouter embeddings by
+default; `OPENROUTER_API_KEY` must be set in `.env` or the environment. Unchanged
+document versions are skipped, and changed documents replace their old chunks.
 
 ```bash
 uv run --env-file .env python scripts/ingest_documents.py --input data/raw/
 ```
+
+Tune chunking and embedding batches as needed:
+
+```bash
+uv run --env-file .env python scripts/ingest_documents.py \
+  --input data/raw/ \
+  --chunk-size 512 \
+  --chunk-overlap 64 \
+  --batch-size 32
+```
+
+For an offline smoke test without OpenRouter, use deterministic hash embeddings
+and a separate local store:
+
+```bash
+uv run python scripts/ingest_documents.py \
+  --input data/raw/ \
+  --embedding-provider hash \
+  --embedding-model local-hash-test \
+  --store-dir data/local-hash-test
+```
+
+The command prints a JSON summary and returns a nonzero exit code if any
+documents fail. Add `--continue-on-error` to index the remaining documents
+after a per-document ingestion or storage failure.
 
 ### Step 6: Start the API
 

@@ -95,6 +95,20 @@ class PersistentFaissSqliteStore:
     def embedding_model(self) -> str:
         return self._provider.model_name
 
+    def has_document_version(self, document_id: str, content_hash: str) -> bool:
+        """Return whether this exact content version is already indexed."""
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """
+                SELECT content_hash
+                FROM documents
+                WHERE document_id = ?
+                """,
+                (document_id,),
+            ).fetchone()
+            return row is not None and row["content_hash"] == content_hash
+
     def close(self) -> None:
         with self._lock:
             if not self._closed:
