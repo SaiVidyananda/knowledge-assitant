@@ -223,3 +223,7 @@ __marimo__/
 /data/raw/
 /data/processed/
 /data/local/
+/mlruns/
+/mlflow.db
+/mlflow.db-shm
+/mlflow.db-wal

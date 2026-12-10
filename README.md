@@ -863,6 +863,9 @@ For all parsing, OpenRouter, and LangChain generation dependencies:
 uv sync --dev --extra all
 ```
 
+`--extra all` also installs FAISS and MLflow. MLflow uses a local SQLite
+tracking database (`mlflow.db`) by default; it is ignored by Git.
+
 Run commands inside the managed environment with `uv run`, for example:
 
 ```bash
@@ -877,6 +880,7 @@ uv sync --extra ingestion
 uv sync --extra openrouter
 uv sync --extra generation
 uv sync --extra storage
+uv sync --extra experimentation
 ```
 
 ### Step 3: Configure Environment Variables
@@ -929,13 +933,77 @@ SQLite is the source of truth for chunk text, metadata, and vector bytes; FAISS
 is a rebuildable index. Changing the embedding model requires a separate empty
 store and re-embedding the corpus.
 
-### Step 4: Start the Vector Store
+### Running Evaluation Experiments
 
-If Docker Compose has been configured for Qdrant:
+Create a version-controlled JSONL benchmark under `tests/evaluation/` (do not
+include confidential source text). Each line is a separate example:
+
+```json
+{"question_id":"Q-001","question":"How is access controlled?","expected_answer":"Access is restricted by role.","relevant_chunk_ids":["DOC-001-CHUNK-015"],"relevant_document_ids":["DOC-001"],"answerable":true,"difficulty":"medium","question_type":"factual"}
+{"question_id":"Q-002","question":"What is the unsupported feature?","relevant_chunk_ids":[],"relevant_document_ids":[],"answerable":false}
+```
+
+Relevant chunk IDs are preferred over document IDs for ranking metrics when
+both are provided.
+
+Run and compare configurations against the same dataset and version:
 
 ```bash
-docker compose up -d
+uv run --env-file .env --extra experimentation --extra storage --extra openrouter \
+  scripts/run_evaluation.py \
+  --dataset tests/evaluation/questions.jsonl \
+  --dataset-version gold-v1 \
+  --run-name hybrid-top-5 \
+  --retrieval-mode hybrid \
+  --top-k 5 \
+  --candidate-k 50
+
+uv run --env-file .env --extra experimentation --extra storage --extra openrouter \
+  scripts/run_evaluation.py \
+  --dataset tests/evaluation/questions.jsonl \
+  --dataset-version gold-v1 \
+  --run-name bm25-top-10 \
+  --retrieval-mode keyword \
+  --top-k 10
 ```
+
+Add `--retrieval-only` for retrieval baselines without calling OpenRouter for
+generation. Otherwise set `OPENROUTER_API_KEY`, `EMBEDDING_MODEL`, and
+`GENERATION_MODEL`; seed the local store with the same embedding model first.
+The store rejects embedding model mismatches to prevent invalid comparisons.
+Use `--embedding-model` and `--generation-model` to record explicit model
+variants in a run. To change the embedding model, first create a separate local
+store and re-embed the corpus with that model.
+
+Add `--human-review` to score generated answers locally for correctness,
+faithfulness, relevance, and citation precision. These per-question human
+scores are aggregated into MLflow metrics; the questions, generated answers,
+and retrieved evidence are not sent to MLflow.
+
+The runner records retrieval Recall@K, Precision@K, MRR, nDCG@K, lexical
+answer-token F1, citation precision/coverage against the gold evidence,
+invalid citation count, abstention accuracy, optional human ratings, and stage
+latency. When `difficulty` or `question_type` is included in the dataset, it
+also logs cohort-specific metrics so weak question categories are easier to
+identify. Token F1 is a lexical reference-overlap proxy, **not** semantic
+correctness or a substitute for human review. Faithfulness and correctness are
+not automatically inferred; use the human-review workflow.
+MLflow logs run parameters and aggregate metrics, but not raw questions,
+expected answers, prompts, or retrieved passages.
+
+View local runs with:
+
+```bash
+uv run --extra experimentation mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+The local MLflow database and its SQLite sidecar files are ignored by Git.
+
+### Step 4: Start the Vector Store
+
+No vector-store service is required. The FAISS index and SQLite database are
+created automatically under `LOCAL_STORE_DIR` when the local storage layer is
+first opened.
 
 ### Step 5: Ingest Documents
 
