@@ -855,7 +855,7 @@ uv python install 3.11
 uv sync --dev
 ```
 
-For all parsing and OpenRouter model dependencies:
+For all parsing, OpenRouter, and LangChain generation dependencies:
 
 ```bash
 uv sync --dev --extra all
@@ -873,6 +873,7 @@ Optional dependency groups can be installed selectively:
 ```bash
 uv sync --extra ingestion
 uv sync --extra openrouter
+uv sync --extra generation
 ```
 
 ### Step 3: Configure Environment Variables

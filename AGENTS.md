@@ -20,6 +20,7 @@ Keep ingestion, embeddings, retrieval, generation, evaluation, and observability
 - `src/knowledge_assistant/ingestion/`: document discovery, parsers, cleaning, metadata, recursive chunking, and ingestion results.
 - `src/knowledge_assistant/embeddings/`: OpenRouter embedding API, caching, batching, and dimension validation.
 - `src/knowledge_assistant/retrieval/`: dense cosine retrieval, BM25, reciprocal-rank fusion, OpenRouter model reranking, metadata filtering, and query transformation.
+- `src/knowledge_assistant/generation/`: LangChain/OpenRouter answer generation, evidence context assembly, grounding prompts, and metadata-resolved citations.
 - `tests/unit/`: component-level tests.
 - Future modules should follow `src/knowledge_assistant/<component>/` and the repository structure in the README.
 
