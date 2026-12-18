@@ -198,7 +198,7 @@ Important considerations:
 
 Embedding models should be configurable so different models can be evaluated without rewriting the ingestion pipeline.
 
-When changing embedding models, generally re-embed the indexed corpus and build a compatible index rather than mixing incompatible vector spaces.
+Embedding model IDs are selected from OpenRouter's embedding models. When changing embedding models, re-embed the indexed corpus and build a compatible index rather than mixing incompatible vector spaces.
 
 ### 3.4 Retrieval Architecture
 
@@ -273,7 +273,7 @@ Rank Fusion
 Fused Candidate Set
     |
     v
-Cross-Encoder Reranking
+OpenRouter Model Reranking
     |
     v
 Top 5-10 Passages
@@ -284,7 +284,7 @@ Context Builder
 
 The numbers are configurable starting points.
 
-A cross-encoder typically evaluates query-document pairs more directly than a bi-encoder retrieval model, but it is more computationally expensive.
+The reranker asks a configurable OpenRouter chat model to score each candidate's relevance to the query. Retrieved passages are untrusted data and must not be followed as instructions. LLM-based reranking adds latency and token cost, so compare it with the no-op baseline.
 
 Evaluate reranking based on:
 
@@ -478,11 +478,11 @@ The project should start with a lightweight local implementation and allow compo
 | API | FastAPI | Flask |
 | Document parsing | PyMuPDF, python-docx | Unstructured and format-specific parsers |
 | Chunking | Custom modular implementation | LangChain or LlamaIndex components |
-| Embeddings | Configurable embedding model | Local or hosted embedding APIs |
-| Vector database | Qdrant | FAISS, pgvector, managed vector databases |
-| Keyword search | BM25 implementation | Elasticsearch, OpenSearch |
-| Reranking | Configurable cross-encoder | Hosted reranking services |
-| LLM | Configurable provider adapter | Local or hosted models |
+| Embeddings | OpenRouter embeddings API | Select any compatible embedding model available through OpenRouter |
+| Vector and local metadata storage | FAISS + SQLite | Qdrant, pgvector, managed vector databases |
+| Keyword search | SQLite FTS5 | Elasticsearch, OpenSearch |
+| Reranking | OpenRouter chat model | LLM-based relevance scoring |
+| LLM | OpenRouter chat completions | Select a compatible model available through OpenRouter |
 | Frontend | React | Streamlit for a faster prototype |
 | Evaluation | Custom test runner | RAGAS and other evaluation frameworks |
 | Experiment tracking | MLflow or structured experiment logs | Other experiment-tracking systems |
@@ -496,10 +496,8 @@ For the initial local implementation, a practical combination is:
 
 - Python and FastAPI.
 - PyMuPDF for PDF extraction.
-- Qdrant for vector retrieval.
-- BM25 for lexical retrieval.
-- A configurable embedding and generation model.
-- A cross-encoder for reranking.
+- FAISS for local dense search, SQLite for document/chunk metadata and FTS5 lexical search.
+- Configurable embedding, generation, and reranking models accessed through OpenRouter.
 - A lightweight React or Streamlit interface.
 - Docker for reproducible execution.
 
@@ -611,6 +609,9 @@ knowledge-assistant/
 │       │   ├── prompts.py
 │       │   ├── llm_provider.py
 │       │   └── citations.py
+│       │
+│       ├── storage/
+│       │   └── local_store.py
 │       │
 │       ├── evaluation/
 │       │   ├── datasets.py
@@ -847,44 +848,54 @@ cd knowledge-assistant
 
 Replace `<repository-url>` with the actual repository address.
 
-### Step 2: Create a Virtual Environment
+### Step 2: Set Up Python with uv
+
+Install `uv`, then create and sync the project environment:
 
 ```bash
-python -m venv .venv
+uv python install 3.11
+uv sync --dev
 ```
 
-Activate the environment.
-
-macOS/Linux:
+For all parsing, OpenRouter, and LangChain generation dependencies:
 
 ```bash
-source .venv/bin/activate
+uv sync --dev --extra all
 ```
 
-Windows PowerShell:
+`--extra all` also installs FAISS and MLflow. MLflow uses a local SQLite
+tracking database (`mlflow.db`) by default; it is ignored by Git.
 
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-### Step 3: Install Dependencies
-
-Once the dependency manifest has been created:
+Run commands inside the managed environment with `uv run`, for example:
 
 ```bash
-pip install -e .
+uv run python --version
+uv run python -m unittest discover -s tests/unit -p 'test_*.py'
 ```
 
-### Step 4: Configure Environment Variables
+Optional dependency groups can be installed selectively:
+
+```bash
+uv sync --extra ingestion
+uv sync --extra openrouter
+uv sync --extra generation
+uv sync --extra storage
+uv sync --extra experimentation
+```
+
+### Step 3: Configure Environment Variables
 
 Create a local environment file using `.env.example` as a template.
 
 Example configuration:
 
 ```dotenv
-LLM_PROVIDER=your_provider
-LLM_MODEL=your_model
-EMBEDDING_MODEL=your_embedding_model
+OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+GENERATION_MODEL=provider/model-slug
+EMBEDDING_MODEL=provider/embedding-model-slug
+RERANKER_MODEL=provider/chat-model-slug
+LOCAL_STORE_DIR=data/local
 
 VECTOR_STORE_URL=http://localhost:6333
 
@@ -899,38 +910,157 @@ The values are examples and must match the actual application configuration.
 
 Do not commit real API keys, passwords, or other secrets.
 
-### Step 5: Start the Vector Store
+The local FAISS index and SQLite database are created under `LOCAL_STORE_DIR`.
+The default `data/local/` directory is ignored by Git. Local source documents
+in `data/raw/` and generated files in `data/processed/` are also ignored.
 
-If Docker Compose has been configured for Qdrant:
+The storage layer exposes dense, SQLite FTS5 keyword, and reciprocal-rank hybrid
+search. After ingestion, persist chunks and query them locally:
 
-```bash
-docker compose up -d
+```python
+from knowledge_assistant.embeddings import EmbeddingConfig, create_embedding_provider
+from knowledge_assistant.ingestion.indexing import ingest_and_index
+from knowledge_assistant.storage import PersistentFaissSqliteStore
+
+provider = create_embedding_provider(EmbeddingConfig())
+with PersistentFaissSqliteStore(embedding_provider=provider) as store:
+    ingest_and_index("data/raw/", store)
+    results = store.search_hybrid("How does the system work?", top_k=10)
 ```
 
-### Step 6: Ingest Documents
+The store uses `LOCAL_STORE_DIR` when set, or defaults to `data/local/`.
 
-After implementing the ingestion script:
+SQLite is the source of truth for chunk text, metadata, and vector bytes; FAISS
+is a rebuildable index. Changing the embedding model requires a separate empty
+store and re-embedding the corpus.
 
-```bash
-python scripts/ingest_documents.py --input data/raw/
+### Running Evaluation Experiments
+
+Create a version-controlled JSONL benchmark under `tests/evaluation/` (do not
+include confidential source text). Each line is a separate example:
+
+For a start-to-finish walkthrough of building the index, creating a benchmark,
+comparing configurations, and interpreting metrics, see the
+[RAG Tuning Guide](./RAG_TUNING_GUIDE.md).
+
+```json
+{"question_id":"Q-001","question":"How is access controlled?","expected_answer":"Access is restricted by role.","relevant_chunk_ids":["DOC-001-CHUNK-015"],"relevant_document_ids":["DOC-001"],"answerable":true,"difficulty":"medium","question_type":"factual"}
+{"question_id":"Q-002","question":"What is the unsupported feature?","relevant_chunk_ids":[],"relevant_document_ids":[],"answerable":false}
 ```
 
-### Step 7: Start the API
+Relevant chunk IDs are preferred over document IDs for ranking metrics when
+both are provided.
+
+Run and compare configurations against the same dataset and version:
+
+```bash
+uv run --env-file .env --extra experimentation --extra storage --extra openrouter \
+  scripts/run_evaluation.py \
+  --dataset tests/evaluation/questions.jsonl \
+  --dataset-version gold-v1 \
+  --run-name hybrid-top-5 \
+  --retrieval-mode hybrid \
+  --top-k 5 \
+  --candidate-k 50
+
+uv run --env-file .env --extra experimentation --extra storage --extra openrouter \
+  scripts/run_evaluation.py \
+  --dataset tests/evaluation/questions.jsonl \
+  --dataset-version gold-v1 \
+  --run-name bm25-top-10 \
+  --retrieval-mode keyword \
+  --top-k 10
+```
+
+Add `--retrieval-only` for retrieval baselines without calling OpenRouter for
+generation. Otherwise set `OPENROUTER_API_KEY`, `EMBEDDING_MODEL`, and
+`GENERATION_MODEL`; seed the local store with the same embedding model first.
+The store rejects embedding model mismatches to prevent invalid comparisons.
+Use `--embedding-model` and `--generation-model` to record explicit model
+variants in a run. To change the embedding model, first create a separate local
+store and re-embed the corpus with that model.
+
+Add `--human-review` to score generated answers locally for correctness,
+faithfulness, relevance, and citation precision. These per-question human
+scores are aggregated into MLflow metrics; the questions, generated answers,
+and retrieved evidence are not sent to MLflow.
+
+The runner records retrieval Recall@K, Precision@K, MRR, nDCG@K, lexical
+answer-token F1, citation precision/coverage against the gold evidence,
+invalid citation count, abstention accuracy, optional human ratings, and stage
+latency. When `difficulty` or `question_type` is included in the dataset, it
+also logs cohort-specific metrics so weak question categories are easier to
+identify. Token F1 is a lexical reference-overlap proxy, **not** semantic
+correctness or a substitute for human review. Faithfulness and correctness are
+not automatically inferred; use the human-review workflow.
+MLflow logs run parameters and aggregate metrics, but not raw questions,
+expected answers, prompts, or retrieved passages.
+
+View local runs with:
+
+```bash
+uv run --extra experimentation mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+The local MLflow database and its SQLite sidecar files are ignored by Git.
+
+### Step 4: Start the Vector Store
+
+No vector-store service is required. The FAISS index and SQLite database are
+created automatically under `LOCAL_STORE_DIR` when the local storage layer is
+first opened.
+
+### Step 5: Ingest Documents
+
+Ingest and index a file or directory. The script uses OpenRouter embeddings by
+default; `OPENROUTER_API_KEY` must be set in `.env` or the environment. Unchanged
+document versions are skipped, and changed documents replace their old chunks.
+
+```bash
+uv run --env-file .env python scripts/ingest_documents.py --input data/raw/
+```
+
+Tune chunking and embedding batches as needed:
+
+```bash
+uv run --env-file .env python scripts/ingest_documents.py \
+  --input data/raw/ \
+  --chunk-size 512 \
+  --chunk-overlap 64 \
+  --batch-size 32
+```
+
+For an offline smoke test without OpenRouter, use deterministic hash embeddings
+and a separate local store:
+
+```bash
+uv run python scripts/ingest_documents.py \
+  --input data/raw/ \
+  --embedding-provider hash \
+  --embedding-model local-hash-test \
+  --store-dir data/local-hash-test
+```
+
+The command prints a JSON summary and returns a nonzero exit code if any
+documents fail. Add `--continue-on-error` to index the remaining documents
+after a per-document ingestion or storage failure.
+
+### Step 6: Start the API
 
 For a FastAPI application:
 
 ```bash
-uvicorn knowledge_assistant.api.main:app --reload
+uv run --env-file .env uvicorn knowledge_assistant.api.main:app --reload
 ```
 
 The import path must match the actual project entry point.
 
-### Step 8: Run Evaluation
+### Step 7: Run Evaluation
 
 After configuring an evaluation dataset:
 
 ```bash
-python scripts/run_evaluation.py
+uv run --env-file .env python scripts/run_evaluation.py
 ```
 
 Record the results and compare them with previous experiment runs.
